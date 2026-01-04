@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Random Video Chat</title>
+</head>
+<body>
+
+<h2>Random Video Chat</h2>
+
+<video id="local" autoplay muted width="200"></video>
+<video id="remote" autoplay width="200"></video>
+
+<br><br>
+<button onclick="start()">Start Chat</button>
+
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<script>
+let socket, pc;
+
+const servers = {
+  iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+};
+
+async function start() {
+  socket = io("https://omegle-backend-tqgr.onrender.com"); // 👈 yaha backend URL
+
+  pc = new RTCPeerConnection(servers);
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: true,
+    audio: true
+  });
+
+  document.getElementById("local").srcObject = stream;
+  stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+  pc.ontrack = e => {
+    document.getElementById("remote").srcObject = e.streams[0];
+  };
+
+  pc.onicecandidate = e => {
+    if (e.candidate) socket.emit("signal", { candidate: e.candidate });
+  };
+
+  socket.on("matched", async () => {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    socket.emit("signal", { sdp: offer });
+  });
+
+  socket.on("signal", async data => {
+    if (data.sdp) {
+      await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+      if (data.sdp.type === "offer") {
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit("signal", { sdp: answer });
+      }
+    }
+    if (data.candidate) {
+      await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+    }
+  });
+}
+</script>
+
+</body>
+</html>
